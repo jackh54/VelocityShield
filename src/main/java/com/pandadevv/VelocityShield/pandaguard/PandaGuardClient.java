@@ -139,7 +139,7 @@ public class PandaGuardClient {
         e.addProperty("username", username);
         e.addProperty("ip", ip);
         e.addProperty("at", Instant.now().getEpochSecond());
-        events.add(e);
+        offer(e);
         scheduleClientReport(uuid);
     }
 
@@ -153,7 +153,7 @@ public class PandaGuardClient {
         if (ip != null) e.addProperty("ip", ip);
         e.addProperty("sessionSeconds", (System.currentTimeMillis() - joined) / 1000);
         e.addProperty("at", Instant.now().getEpochSecond());
-        events.add(e);
+        offer(e);
     }
 
     // ── Client info (AFK / console client detection) ──
@@ -194,7 +194,7 @@ public class PandaGuardClient {
             if (info.skinParts != null) e.addProperty("skinParts", info.skinParts);
             if (info.mainHand != null) e.addProperty("mainHand", info.mainHand);
             e.addProperty("at", Instant.now().getEpochSecond());
-            events.add(e);
+            offer(e);
         }, 90, TimeUnit.SECONDS);
     }
 
@@ -202,6 +202,13 @@ public class PandaGuardClient {
 
     public void onBan(String uuid, String username, String reason, String staff, Long expiresAt, boolean banIp, List<String[]> ips) {
         if (!isEnabled() || uuid == null) return;
+        offer(banEvent(uuid, username, reason, staff, expiresAt, banIp, ips));
+    }
+
+    public JsonObject banEvent(String uuid, String username, String reason, String staff, Long expiresAt, boolean banIp, List<String[]> ips) {
+        if (reason != null && reason.length() > 300) reason = reason.substring(0, 300);
+        if (staff != null && staff.length() > 32) staff = staff.substring(0, 32);
+        if (username != null && username.length() > 32) username = null;
         JsonObject e = new JsonObject();
         e.addProperty("type", "ban");
         e.addProperty("uuid", uuid);
@@ -220,7 +227,7 @@ public class PandaGuardClient {
             }
             e.add("ips", arr);
         }
-        events.add(e);
+        return e;
     }
 
     public void onUnban(String uuid) {
@@ -228,7 +235,7 @@ public class PandaGuardClient {
         JsonObject e = new JsonObject();
         e.addProperty("type", "unban");
         e.addProperty("uuid", uuid);
-        events.add(e);
+        offer(e);
     }
 
     /** Runs a task on the PandaGuard background thread (keeps database work off Velocity's threads). */
@@ -236,26 +243,45 @@ public class PandaGuardClient {
         background.execute(task);
     }
 
+    /** Most events kept while PandaGuard is unreachable; the oldest go first past this. */
+    private static final int MAX_QUEUE = 5000;
+
+    private void offer(JsonObject e) {
+        while (events.size() >= MAX_QUEUE) events.poll();
+        events.add(e);
+    }
+
     private void flushEvents() {
-        try {
-            while (!events.isEmpty()) {
-                JsonArray batch = new JsonArray();
-                JsonObject next;
-                while (batch.size() < 40 && (next = events.poll()) != null) batch.add(next);
-                if (batch.isEmpty() || !isEnabled()) return;
-                JsonObject body = new JsonObject();
-                body.add("events", batch);
-                HttpResponse<String> res = http.send(request("/v1/events")
-                    .timeout(Duration.ofSeconds(10))
-                    .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
-                    .build(), HttpResponse.BodyHandlers.ofString());
-                if (res.statusCode() != 200) {
-                    warn("PandaGuard events returned HTTP " + res.statusCode());
-                    return;
-                }
+        while (!events.isEmpty() && isEnabled()) {
+            JsonArray batch = new JsonArray();
+            JsonObject next;
+            while (batch.size() < 40 && (next = events.poll()) != null) batch.add(next);
+            if (batch.isEmpty()) return;
+            if (!postEvents(batch)) {
+                // Keep them for the next flush (every 5 s) instead of dropping them.
+                for (JsonElement e : batch) offer(e.getAsJsonObject());
+                return;
             }
+        }
+    }
+
+    /** Sends one batch now. True only when PandaGuard accepted it. */
+    public boolean postEvents(JsonArray batch) {
+        try {
+            JsonObject body = new JsonObject();
+            body.add("events", batch);
+            HttpResponse<String> res = http.send(request("/v1/events")
+                .timeout(Duration.ofSeconds(15))
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() != 200) {
+                warn("PandaGuard events returned HTTP " + res.statusCode());
+                return false;
+            }
+            return true;
         } catch (Exception e) {
             warn("PandaGuard events failed: " + e.getMessage());
+            return false;
         }
     }
 
@@ -263,7 +289,7 @@ public class PandaGuardClient {
 
     /** Appends one CSV line with both verdicts. Runs on the background thread. */
     public void logComparison(String username, UUID uuid, String ip, String vshield, int votes, String vshieldReason, Decision pg) {
-        if (!config.isPandaGuardCompareLog()) return;
+        if (!isEnabled() || !config.isPandaGuardCompareLog()) return;
         String line = String.join(",",
             Instant.now().toString(), csv(username), uuid == null ? "" : uuid.toString(), csv(ip),
             vshield, Integer.toString(votes), csv(vshieldReason),

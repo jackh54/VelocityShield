@@ -71,15 +71,19 @@ public final class LiteBansBridge {
     public void importActiveBansOnce(Path dataDirectory) {
         Path marker = dataDirectory.resolve("pandaguard-bans-imported");
         if (Files.exists(marker)) return;
-        client.runInBackground(() -> {
+        // Its own thread: the import waits and retries, and must not hold up live events.
+        Thread t = new Thread(() -> {
             try {
                 int sent = importActiveBans();
+                // Only after PandaGuard accepted every batch; otherwise the next start tries again.
                 Files.writeString(marker, Instant.now() + " " + sent + " bans\n");
                 logger.info("PandaGuard: imported {} active LiteBans bans", sent);
-            } catch (Throwable t) {
-                logger.warn("PandaGuard: LiteBans ban import failed (will retry next start): {}", t.toString());
+            } catch (Throwable e) {
+                logger.warn("PandaGuard: LiteBans ban import failed (will retry next start): {}", e.toString());
             }
-        });
+        }, "VelocityShield-PandaGuard-BanImport");
+        t.setDaemon(true);
+        t.start();
     }
 
     private int importActiveBans() throws Exception {
@@ -124,14 +128,36 @@ public final class LiteBansBridge {
             }
         }
 
+        // Small batches (each ban is several database writes on PandaGuard's side), each
+        // retried with a growing pause before giving up on the whole import.
         int sent = 0;
+        com.google.gson.JsonArray batch = new com.google.gson.JsonArray();
         for (Map.Entry<String, String[]> e : bans.entrySet()) {
             String[] b = e.getValue();
-            client.onBan(e.getKey(), names.get(e.getKey()), b[0], b[1], b[2] == null ? null : Long.parseLong(b[2]),
-                Boolean.parseBoolean(b[3]), ips.get(e.getKey()));
-            sent++;
+            batch.add(client.banEvent(e.getKey(), names.get(e.getKey()), b[0], b[1], b[2] == null ? null : Long.parseLong(b[2]),
+                Boolean.parseBoolean(b[3]), ips.get(e.getKey())));
+            if (batch.size() == 20) {
+                sendWithRetry(batch);
+                sent += batch.size();
+                batch = new com.google.gson.JsonArray();
+            }
+        }
+        if (!batch.isEmpty()) {
+            sendWithRetry(batch);
+            sent += batch.size();
         }
         return sent;
+    }
+
+    private void sendWithRetry(com.google.gson.JsonArray batch) throws InterruptedException {
+        for (int attempt = 1; attempt <= 6; attempt++) {
+            if (client.postEvents(batch)) {
+                Thread.sleep(250); // gentle on PandaGuard's rate limit
+                return;
+            }
+            Thread.sleep(5_000L * attempt);
+        }
+        throw new IllegalStateException("PandaGuard did not accept the ban import");
     }
 
     public void shutdown() {
