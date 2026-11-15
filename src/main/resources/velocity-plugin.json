@@ -1,7 +1,7 @@
 {
     "id": "velocityshield",
     "name": "VelocityShield",
-    "version": "1.0.0",
+    "version": "1.3.0",
     "description": "A VPN detection plugin for Velocity",
     "authors": ["PandaDevv"],
     "main": "com.pandadevv.VelocityShield.VelocityShield"

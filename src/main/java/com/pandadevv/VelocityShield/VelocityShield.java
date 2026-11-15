@@ -6,7 +6,9 @@ import com.velocitypowered.api.command.CommandMeta;
 import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.event.EventTask;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.LoginEvent;
+import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Plugin;
@@ -15,6 +17,7 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import com.pandadevv.VelocityShield.commands.MainCommand;
 import com.pandadevv.VelocityShield.config.PluginConfig;
 import com.pandadevv.VelocityShield.config.UpdateChecker;
+import com.pandadevv.VelocityShield.pandaguard.PandaGuardClient;
 import com.pandadevv.VelocityShield.util.LogHelper;
 import com.pandadevv.VelocityShield.util.ShieldReporter;
 import com.pandadevv.VelocityShield.util.VPNChecker;
@@ -27,13 +30,16 @@ import org.bstats.charts.SingleLineChart;
 import org.slf4j.Logger;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 
+import java.net.InetSocketAddress;
 import java.nio.file.Path;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @Plugin(
         id = "velocityshield",
         name = "VelocityShield",
-        version = "1.2.0",
+        version = "1.3.0",
         description = "A VPN detection plugin for Velocity",
         authors = {"PandaDevv"}
 )
@@ -46,6 +52,7 @@ public class VelocityShield {
     private PluginConfig config;
     private VPNChecker vpnChecker;
     private ShieldReporter reporter;
+    private PandaGuardClient pandaGuard;
     private MiniMessage miniMessage;
     private UpdateChecker updateChecker;
     private final AtomicInteger vpnMitigations = new AtomicInteger(0);
@@ -77,6 +84,10 @@ public class VelocityShield {
         this.config = new PluginConfig(dataDirectory);
         this.vpnChecker = new VPNChecker(config, dataDirectory);
         this.reporter = new ShieldReporter(config);
+        this.pandaGuard = new PandaGuardClient(config, logger, dataDirectory);
+        if (pandaGuard.isEnabled()) {
+            logger.info("PandaGuard is on in {} mode ({})", config.getPandaGuardMode(), config.getPandaGuardEndpoint());
+        }
         this.updateChecker = new UpdateChecker(this);
         this.updateChecker.checkForUpdates();
         
@@ -139,6 +150,9 @@ public class VelocityShield {
         if (reporter != null) {
             reporter.shutdown();
         }
+        if (pandaGuard != null) {
+            pandaGuard.shutdown();
+        }
         logger.info("VelocityShield has been disabled!");
     }
 
@@ -146,16 +160,27 @@ public class VelocityShield {
     public EventTask onPlayerLogin(LoginEvent event) {
         String ip = event.getPlayer().getRemoteAddress().getAddress().getHostAddress();
         String username = event.getPlayer().getUsername();
-        String uuid = event.getPlayer().getUniqueId() == null ? null : event.getPlayer().getUniqueId().toString();
+        UUID playerUuid = event.getPlayer().getUniqueId();
+        String uuid = playerUuid == null ? null : playerUuid.toString();
+        String hostname = event.getPlayer().getVirtualHost().map(InetSocketAddress::getHostString).orElse(null);
+
+        // PandaGuard is asked about every login, bypassed or not, so the compare log covers everyone.
+        CompletableFuture<PandaGuardClient.Decision> pg = pandaGuard.check(ip, playerUuid, username, hostname);
 
         if (event.getPlayer().hasPermission("velocityshield.bypass")) {
             LogHelper.logPermissionBypass(logger, username, config.isEnableDebug());
+            pg.thenAccept(d -> pandaGuard.logComparison(username, playerUuid, ip, "bypass", 0, "", d));
             return null;
         }
 
         if (config.isIPWhitelisted(ip)) {
             LogHelper.logWhitelistBypass(logger, username, ip, config.isEnableDebug());
+            pg.thenAccept(d -> pandaGuard.logComparison(username, playerUuid, ip, "whitelisted", 0, "", d));
             return null;
+        }
+
+        if (pandaGuard.isEnforcing()) {
+            return EventTask.resumeWhenComplete(pg.thenAccept(d -> handlePandaGuard(event, username, playerUuid, ip, d)));
         }
 
         if (config.isEnableDebug()) {
@@ -163,9 +188,35 @@ public class VelocityShield {
         }
 
         // Runs off the event thread: several providers are queried at once, and the login
-        // only resumes once they have all answered or timed out.
-        return EventTask.resumeWhenComplete(
-            vpnChecker.check(ip).thenAccept(result -> handleResult(event, username, uuid, ip, result)));
+        // only resumes once they have all answered or timed out. PandaGuard (shadow mode)
+        // never holds the login up: its answer is only logged next to ours.
+        CompletableFuture<VPNResult> vs = vpnChecker.check(ip);
+        vs.thenAcceptBoth(pg, (result, d) -> pandaGuard.logComparison(username, playerUuid, ip,
+            result.isBlocked() ? "blocked" : "allowed", result.getVpnVotes(), result.getReason(), d));
+        return EventTask.resumeWhenComplete(vs.thenAccept(result -> handleResult(event, username, uuid, ip, result)));
+    }
+
+    private void handlePandaGuard(LoginEvent event, String username, UUID uuid, String ip, PandaGuardClient.Decision d) {
+        pandaGuard.logComparison(username, uuid, ip, "skipped", 0, "enforce mode", d);
+        // No answer (timeout, outage): let them in.
+        if (d == null || !d.denies()) return;
+        vpnMitigations.incrementAndGet();
+        vpnMitigationsSinceLastReport.incrementAndGet();
+        config.logVPNDetection(username, ip, "PandaGuard " + d.decision() + " " + d.reason());
+        String message = d.message() != null ? d.message() : config.getKickMessageTitle();
+        event.setResult(LoginEvent.ComponentResult.denied(miniMessage.deserialize(message)));
+    }
+
+    @Subscribe
+    public void onPostLogin(PostLoginEvent event) {
+        pandaGuard.onJoin(event.getPlayer().getUniqueId(), event.getPlayer().getUsername(),
+            event.getPlayer().getRemoteAddress().getAddress().getHostAddress());
+    }
+
+    @Subscribe
+    public void onDisconnect(DisconnectEvent event) {
+        pandaGuard.onQuit(event.getPlayer().getUniqueId(),
+            event.getPlayer().getRemoteAddress().getAddress().getHostAddress());
     }
 
     private void handleResult(LoginEvent event, String username, String uuid, String ip, VPNResult result) {

@@ -56,6 +56,14 @@ public class PluginConfig {
     private boolean reportOnlyBlocked;
     private String reportingMode;
 
+    // PandaGuard (guard.pandascript.dev)
+    private boolean pandaGuardEnabled;
+    private String pandaGuardEndpoint;
+    private String pandaGuardApiKey;
+    private String pandaGuardMode;
+    private int pandaGuardTimeoutMs;
+    private boolean pandaGuardCompareLog;
+
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     public PluginConfig(Path dataDirectory) {
@@ -128,6 +136,7 @@ public class PluginConfig {
         loadProviders(config);
         loadConsensus(config);
         loadReporting(config);
+        loadPandaGuard(config);
 
         if (this.proxycheckApiKey.equals("YOUR_PROXYCHECK_API_KEY")
                 && this.enabledProviderNames.contains("proxycheck")) {
@@ -214,6 +223,28 @@ public class PluginConfig {
         this.reportingMode = ((String) reporting.getOrDefault("mode",
             this.reportOnlyBlocked ? "blocked" : "all")).toLowerCase();
     }
+
+    @SuppressWarnings("unchecked")
+    private void loadPandaGuard(Map<String, Object> config) {
+        Map<String, Object> pg = (Map<String, Object>) config.getOrDefault("pandaguard", Map.of());
+        this.pandaGuardEnabled = Boolean.TRUE.equals(pg.getOrDefault("enabled", false));
+        this.pandaGuardEndpoint = String.valueOf(pg.getOrDefault("endpoint", "https://guard.pandascript.dev"));
+        Object key = pg.get("api-key");
+        this.pandaGuardApiKey = key == null ? "" : key.toString().trim();
+        String mode = String.valueOf(pg.getOrDefault("mode", "shadow")).toLowerCase();
+        this.pandaGuardMode = mode.equals("enforce") ? "enforce" : "shadow";
+        Object timeout = pg.get("timeout-ms");
+        this.pandaGuardTimeoutMs = timeout instanceof Number n ? Math.max(250, Math.min(10_000, n.intValue())) : 2000;
+        this.pandaGuardCompareLog = !Boolean.FALSE.equals(pg.getOrDefault("compare-log", true));
+    }
+
+    public boolean isPandaGuardEnabled() { return pandaGuardEnabled; }
+    public String getPandaGuardEndpoint() { return pandaGuardEndpoint == null ? "https://guard.pandascript.dev" : pandaGuardEndpoint; }
+    public String getPandaGuardApiKey() { return pandaGuardApiKey == null ? "" : pandaGuardApiKey; }
+    /** "shadow": ask and log only. "enforce": PandaGuard decides instead of the providers. */
+    public String getPandaGuardMode() { return pandaGuardMode == null ? "shadow" : pandaGuardMode; }
+    public int getPandaGuardTimeoutMs() { return pandaGuardTimeoutMs <= 0 ? 2000 : pandaGuardTimeoutMs; }
+    public boolean isPandaGuardCompareLog() { return pandaGuardCompareLog; }
 
     public void loadWhitelist() {
         this.whitelistedIps = new HashSet<>();

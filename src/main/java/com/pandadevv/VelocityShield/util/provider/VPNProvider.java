@@ -61,7 +61,7 @@ public abstract class VPNProvider {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(connectTimeout);
             conn.setReadTimeout(readTimeout);
-            conn.setRequestProperty("User-Agent", "VelocityShield/1.2.0 (+https://github.com/jackh54/VelocityShield)");
+            conn.setRequestProperty("User-Agent", "VelocityShield/1.3.0 (+https://github.com/jackh54/VelocityShield)");
             conn.setRequestProperty("Accept", "application/json");
             headers.forEach(conn::setRequestProperty);
 

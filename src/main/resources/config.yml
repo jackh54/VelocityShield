@@ -109,5 +109,19 @@ cache-time-unit: "HOURS"  # Options: SECONDS, MINUTES, HOURS, DAYS
 # Enable detailed logging for troubleshooting
 enable-debug: false
 
+# PandaGuard (https://guard.pandascript.dev)
+# ----------
+# shadow:  ask PandaGuard about every login and write both verdicts to
+#          pandaguard-compare.csv. Only VelocityShield's providers ever kick.
+# enforce: PandaGuard decides (its dashboard policy and messages); the providers
+#          above are skipped. A timeout or outage always lets the player in.
+pandaguard:
+  enabled: false
+  endpoint: "https://guard.pandascript.dev"
+  api-key: ""                 # a server key (pgs_...) from the PandaGuard dashboard
+  mode: "shadow"
+  timeout-ms: 2000
+  compare-log: true
+
 # Do not modify this
-config-version: 1.2
+config-version: 1.3
