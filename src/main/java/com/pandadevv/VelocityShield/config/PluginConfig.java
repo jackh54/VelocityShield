@@ -63,6 +63,7 @@ public class PluginConfig {
     private String pandaGuardMode;
     private int pandaGuardTimeoutMs;
     private boolean pandaGuardCompareLog;
+    private boolean pandaGuardImportBans;
 
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -236,6 +237,7 @@ public class PluginConfig {
         Object timeout = pg.get("timeout-ms");
         this.pandaGuardTimeoutMs = timeout instanceof Number n ? Math.max(250, Math.min(10_000, n.intValue())) : 2000;
         this.pandaGuardCompareLog = !Boolean.FALSE.equals(pg.getOrDefault("compare-log", true));
+        this.pandaGuardImportBans = !Boolean.FALSE.equals(pg.getOrDefault("import-bans", true));
     }
 
     public boolean isPandaGuardEnabled() { return pandaGuardEnabled; }
@@ -245,6 +247,8 @@ public class PluginConfig {
     public String getPandaGuardMode() { return pandaGuardMode == null ? "shadow" : pandaGuardMode; }
     public int getPandaGuardTimeoutMs() { return pandaGuardTimeoutMs <= 0 ? 2000 : pandaGuardTimeoutMs; }
     public boolean isPandaGuardCompareLog() { return pandaGuardCompareLog; }
+    /** With LiteBans installed: send active bans (and banned players' recent IPs) once. */
+    public boolean isPandaGuardImportBans() { return pandaGuardImportBans; }
 
     public void loadWhitelist() {
         this.whitelistedIps = new HashSet<>();

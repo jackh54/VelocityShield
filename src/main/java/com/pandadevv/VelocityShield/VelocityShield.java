@@ -9,8 +9,13 @@ import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.DisconnectEvent;
 import com.velocitypowered.api.event.connection.LoginEvent;
 import com.velocitypowered.api.event.connection.PostLoginEvent;
+import com.velocitypowered.api.event.player.PlayerClientBrandEvent;
+import com.velocitypowered.api.event.player.PlayerSettingsChangedEvent;
+import com.velocitypowered.api.proxy.player.PlayerSettings;
+import com.velocitypowered.api.proxy.player.SkinParts;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
+import com.velocitypowered.api.plugin.Dependency;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
@@ -39,9 +44,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Plugin(
         id = "velocityshield",
         name = "VelocityShield",
-        version = "1.3.0",
+        version = "1.3.1",
         description = "A VPN detection plugin for Velocity",
-        authors = {"PandaDevv"}
+        authors = {"PandaDevv"},
+        dependencies = {@Dependency(id = "litebans", optional = true)}
 )
 public class VelocityShield {
     private static VelocityShield instance;
@@ -53,6 +59,7 @@ public class VelocityShield {
     private VPNChecker vpnChecker;
     private ShieldReporter reporter;
     private PandaGuardClient pandaGuard;
+    private Object liteBansBridge;
     private MiniMessage miniMessage;
     private UpdateChecker updateChecker;
     private final AtomicInteger vpnMitigations = new AtomicInteger(0);
@@ -87,6 +94,17 @@ public class VelocityShield {
         this.pandaGuard = new PandaGuardClient(config, logger, dataDirectory);
         if (pandaGuard.isEnabled()) {
             logger.info("PandaGuard is on in {} mode ({})", config.getPandaGuardMode(), config.getPandaGuardEndpoint());
+            if (server.getPluginManager().isLoaded("litebans")) {
+                // LiteBans types live only in LiteBansBridge; anything going wrong here
+                // (missing classes, API changes) must not take VelocityShield down.
+                try {
+                    var bridge = new com.pandadevv.VelocityShield.pandaguard.LiteBansBridge(pandaGuard, logger);
+                    if (config.isPandaGuardImportBans()) bridge.importActiveBansOnce(dataDirectory);
+                    liteBansBridge = bridge;
+                } catch (Throwable t) {
+                    logger.warn("PandaGuard: LiteBans ban sync is off: {}", t.toString());
+                }
+            }
         }
         this.updateChecker = new UpdateChecker(this);
         this.updateChecker.checkForUpdates();
@@ -150,6 +168,12 @@ public class VelocityShield {
         if (reporter != null) {
             reporter.shutdown();
         }
+        if (liteBansBridge != null) {
+            try {
+                ((com.pandadevv.VelocityShield.pandaguard.LiteBansBridge) liteBansBridge).shutdown();
+            } catch (Throwable ignored) {
+            }
+        }
         if (pandaGuard != null) {
             pandaGuard.shutdown();
         }
@@ -211,6 +235,33 @@ public class VelocityShield {
     public void onPostLogin(PostLoginEvent event) {
         pandaGuard.onJoin(event.getPlayer().getUniqueId(), event.getPlayer().getUsername(),
             event.getPlayer().getRemoteAddress().getAddress().getHostAddress());
+    }
+
+    @Subscribe
+    public void onClientBrand(PlayerClientBrandEvent event) {
+        if (!pandaGuard.isEnabled()) return;
+        pandaGuard.clientInfo(event.getPlayer().getUniqueId()).brand = event.getBrand();
+    }
+
+    @Subscribe
+    public void onSettings(PlayerSettingsChangedEvent event) {
+        if (!pandaGuard.isEnabled()) return;
+        PlayerSettings s = event.getPlayerSettings();
+        PandaGuardClient.ClientInfo info = pandaGuard.clientInfo(event.getPlayer().getUniqueId());
+        try {
+            info.locale = s.getLocale() == null ? null : s.getLocale().toLanguageTag();
+            info.viewDistance = (int) s.getViewDistance();
+            info.chatMode = s.getChatMode() == null ? null : s.getChatMode().ordinal();
+            info.mainHand = s.getMainHand() == null ? null : s.getMainHand().ordinal();
+            SkinParts p = s.getSkinParts();
+            if (p != null) {
+                info.skinParts = (p.hasCape() ? 1 : 0) | (p.hasJacket() ? 2 : 0) | (p.hasLeftSleeve() ? 4 : 0)
+                    | (p.hasRightSleeve() ? 8 : 0) | (p.hasLeftPants() ? 16 : 0) | (p.hasRightPants() ? 32 : 0)
+                    | (p.hasHat() ? 64 : 0);
+            }
+        } catch (Throwable ignored) {
+            // Settings are a nice-to-have signal; never let them break anything.
+        }
     }
 
     @Subscribe

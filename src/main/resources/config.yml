@@ -122,6 +122,10 @@ pandaguard:
   mode: "shadow"
   timeout-ms: 2000
   compare-log: true
+  # With LiteBans installed, bans and unbans are sent to PandaGuard (ban evasion
+  # detection). import-bans also sends the active bans once, with each banned
+  # player's recent IPs from LiteBans history.
+  import-bans: true
 
 # Do not modify this
 config-version: 1.3

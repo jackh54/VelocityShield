@@ -102,7 +102,7 @@ public class MainCommand implements SimpleCommand {
             .append(Component.text("=== VelocityShield Statistics ===", NamedTextColor.GOLD))
             .append(Component.newline())
             .append(Component.text("Version: ", NamedTextColor.GRAY))
-            .append(Component.text("1.3.0", NamedTextColor.GREEN))
+            .append(Component.text("1.3.1", NamedTextColor.GREEN))
             .append(Component.newline())
             .append(Component.text("Uptime: ", NamedTextColor.GRAY))
             .append(Component.text(String.format("%dh %dm %ds", hours, minutes, seconds), NamedTextColor.GREEN))

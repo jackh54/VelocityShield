@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -124,7 +125,7 @@ public class PandaGuardClient {
         return HttpRequest.newBuilder(URI.create(base + path))
             .header("Authorization", "Bearer " + config.getPandaGuardApiKey())
             .header("Content-Type", "application/json")
-            .header("User-Agent", "VelocityShield/1.3.0");
+            .header("User-Agent", "VelocityShield/1.3.1");
     }
 
     // ── Joins and quits ──
@@ -139,9 +140,11 @@ public class PandaGuardClient {
         e.addProperty("ip", ip);
         e.addProperty("at", Instant.now().getEpochSecond());
         events.add(e);
+        scheduleClientReport(uuid);
     }
 
     public void onQuit(UUID uuid, String ip) {
+        clientInfo.remove(uuid);
         Long joined = joinedAt.remove(uuid);
         if (!isEnabled() || joined == null) return;
         JsonObject e = new JsonObject();
@@ -153,12 +156,92 @@ public class PandaGuardClient {
         events.add(e);
     }
 
+    // ── Client info (AFK / console client detection) ──
+
+    /** Brand and settings as the proxy saw them; sent once, about 90 s after join. */
+    public static final class ClientInfo {
+        public volatile String brand;
+        public volatile String locale;
+        public volatile Integer viewDistance;
+        public volatile Integer chatMode;
+        public volatile Integer skinParts;
+        public volatile Integer mainHand;
+    }
+
+    private final Map<UUID, ClientInfo> clientInfo = new ConcurrentHashMap<>();
+
+    public ClientInfo clientInfo(UUID uuid) {
+        return clientInfo.computeIfAbsent(uuid, k -> new ClientInfo());
+    }
+
+    /** Floodgate (Bedrock) players have uuids with zero high bits; their "settings" mean nothing here. */
+    private static boolean isBedrock(UUID uuid) {
+        return uuid.getMostSignificantBits() == 0;
+    }
+
+    private void scheduleClientReport(UUID uuid) {
+        if (isBedrock(uuid)) return;
+        background.schedule(() -> {
+            ClientInfo info = clientInfo.remove(uuid);
+            if (info == null || !joinedAt.containsKey(uuid) || !isEnabled()) return;
+            JsonObject e = new JsonObject();
+            e.addProperty("type", "client");
+            e.addProperty("uuid", uuid.toString());
+            if (info.brand != null) e.addProperty("brand", info.brand);
+            if (info.locale != null) e.addProperty("locale", info.locale);
+            if (info.viewDistance != null) e.addProperty("viewDistance", info.viewDistance);
+            if (info.chatMode != null) e.addProperty("chatMode", info.chatMode);
+            if (info.skinParts != null) e.addProperty("skinParts", info.skinParts);
+            if (info.mainHand != null) e.addProperty("mainHand", info.mainHand);
+            e.addProperty("at", Instant.now().getEpochSecond());
+            events.add(e);
+        }, 90, TimeUnit.SECONDS);
+    }
+
+    // ── Bans (from LiteBans, see LiteBansBridge) ──
+
+    public void onBan(String uuid, String username, String reason, String staff, Long expiresAt, boolean banIp, List<String[]> ips) {
+        if (!isEnabled() || uuid == null) return;
+        JsonObject e = new JsonObject();
+        e.addProperty("type", "ban");
+        e.addProperty("uuid", uuid);
+        if (username != null) e.addProperty("username", username);
+        if (reason != null) e.addProperty("reason", reason);
+        if (staff != null) e.addProperty("staff", staff);
+        if (expiresAt != null) e.addProperty("expiresAt", expiresAt);
+        e.addProperty("banIp", banIp);
+        if (ips != null && !ips.isEmpty()) {
+            JsonArray arr = new JsonArray();
+            for (String[] ip : ips) {
+                JsonObject o = new JsonObject();
+                o.addProperty("ip", ip[0]);
+                if (ip.length > 1 && ip[1] != null) o.addProperty("at", Long.parseLong(ip[1]));
+                arr.add(o);
+            }
+            e.add("ips", arr);
+        }
+        events.add(e);
+    }
+
+    public void onUnban(String uuid) {
+        if (!isEnabled() || uuid == null) return;
+        JsonObject e = new JsonObject();
+        e.addProperty("type", "unban");
+        e.addProperty("uuid", uuid);
+        events.add(e);
+    }
+
+    /** Runs a task on the PandaGuard background thread (keeps database work off Velocity's threads). */
+    public void runInBackground(Runnable task) {
+        background.execute(task);
+    }
+
     private void flushEvents() {
         try {
             while (!events.isEmpty()) {
                 JsonArray batch = new JsonArray();
                 JsonObject next;
-                while (batch.size() < 100 && (next = events.poll()) != null) batch.add(next);
+                while (batch.size() < 40 && (next = events.poll()) != null) batch.add(next);
                 if (batch.isEmpty() || !isEnabled()) return;
                 JsonObject body = new JsonObject();
                 body.add("events", batch);
