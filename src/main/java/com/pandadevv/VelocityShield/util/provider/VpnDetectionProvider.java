@@ -5,9 +5,9 @@ import com.google.gson.JsonObject;
 import java.util.Map;
 
 /**
- * VPNDetection - VPN, Tor, privacy relay (iCloud Private Relay) and hosting network.
+ * VPNDetection - VPN, Tor and privacy relay (iCloud Private Relay); hosting network with a key.
  *
- * <p>Needs no API key and has no daily cap. A key from a paid plan adds the proxy flags
+ * <p>Needs no API key to try it. A key adds the proxy flags, the hosting network
  * and the range-level hosting flag, which are read when present.
  * https://vpndetection.io/
  */

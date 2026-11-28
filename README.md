@@ -121,7 +121,7 @@ as a group, rather than trusting whichever one replies first.
 | [ipapi.is](https://ipapi.is/) | Yes | 1000/day | VPN, proxy, Tor, datacenter, abuser |
 | [vpnapi.io](https://vpnapi.io/) | Yes | 1000/day | VPN, proxy, Tor, relay |
 | [iphub.info](https://iphub.info/) | Yes | 1000/day | block=1 only; block=2 is ignored as too noisy |
-| [VPNDetection](https://vpndetection.io/) | No | No cap | VPN, Tor, privacy relay, hosting network |
+| [VPNDetection](https://vpndetection.io/) | No | Daily, see [pricing](https://vpndetection.io/pricing) | VPN, Tor, privacy relay; hosting network with a key |
 
 **A provider that errors, times out or has no key abstains.** It is never counted as a
 vote in either direction, so a service having a bad day cannot get a player kicked and
