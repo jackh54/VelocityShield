@@ -5,7 +5,8 @@ import com.google.gson.JsonObject;
 import java.util.Map;
 
 /**
- * VPNDetection - VPN, Tor and privacy relay (iCloud Private Relay); hosting network with a key.
+ * VPNDetection - VPN and Tor; hosting network with a key. Privacy relays (iCloud Private Relay)
+ * are reported in the detail without deciding the verdict.
  *
  * <p>Needs no API key to try it. A key adds the proxy flags, the hosting network
  * and the range-level hosting flag, which are read when present.
@@ -44,7 +45,8 @@ public class VpnDetectionProvider extends VPNProvider {
         JsonObject location = obj(root, "location");
 
         String asnType = asnObj == null ? null : str(asnObj, "type");
-        boolean hosting = bool(root, "is_hosting") || "hosting".equalsIgnoreCase(asnType);
+        // iCloud Private Relay is noted, never punished, and its ranges can read as hosting with a key.
+        boolean hosting = !relay && (bool(root, "is_hosting") || "hosting".equalsIgnoreCase(asnType));
 
         String asnLabel = null;
         String org = null;
@@ -55,7 +57,7 @@ public class VpnDetectionProvider extends VPNProvider {
             if (asnLabel.isEmpty()) asnLabel = null;
         }
 
-        boolean flagged = vpn || tor || relay || proxy || hosting;
+        boolean flagged = vpn || tor || proxy || hosting;
 
         String detail = "vpn=" + vpn + ", relay=" + relay + ", hosting=" + hosting
             + (tor ? ", tor=true" : "") + (proxy ? ", proxy=true" : "")
