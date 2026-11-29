@@ -151,7 +151,7 @@ somebody was let in or kept out.
 
 ## What's New in v1.2.0 🎉
 
-- ✅ **Multi-provider consensus** - up to six services queried in parallel; a player is
+- ✅ **Multi-provider consensus** - up to five services queried in parallel; a player is
   only blocked when enough of them agree, which removes the single-service false positives
 - ✅ **Mobile carrier protection** - carrier connections need a larger majority before a kick
 - ✅ **Providers that fail now abstain** instead of being treated as a "clean" answer
