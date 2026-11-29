@@ -121,7 +121,7 @@ as a group, rather than trusting whichever one replies first.
 | [ipapi.is](https://ipapi.is/) | Yes | 1000/day | VPN, proxy, Tor, datacenter, abuser |
 | [vpnapi.io](https://vpnapi.io/) | Yes | 1000/day | VPN, proxy, Tor, relay |
 | [iphub.info](https://iphub.info/) | Yes | 1000/day | block=1 only; block=2 is ignored as too noisy |
-| [VPNDetection](https://vpndetection.io/) | No | Daily, see [pricing](https://vpndetection.io/pricing) | VPN, Tor, privacy relay; hosting network with a key |
+| [VPNDetection](https://vpndetection.io/) | No | Daily, see [pricing](https://vpndetection.io/pricing) | VPN, Tor; hosting network with a key. Privacy relays are reported, not flagged |
 
 **A provider that errors, times out or has no key abstains.** It is never counted as a
 vote in either direction, so a service having a bad day cannot get a player kicked and
@@ -151,7 +151,7 @@ somebody was let in or kept out.
 
 ## What's New in v1.2.0 🎉
 
-- ✅ **Multi-provider consensus** - up to five services queried in parallel; a player is
+- ✅ **Multi-provider consensus** - up to six services queried in parallel; a player is
   only blocked when enough of them agree, which removes the single-service false positives
 - ✅ **Mobile carrier protection** - carrier connections need a larger majority before a kick
 - ✅ **Providers that fail now abstain** instead of being treated as a "clean" answer
