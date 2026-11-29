@@ -225,14 +225,15 @@ public class PluginConfig {
             this.reportOnlyBlocked ? "blocked" : "all")).toLowerCase();
     }
 
+    // A config from before 1.3 has no pandaguard block, so these defaults are what upgraded servers get.
     @SuppressWarnings("unchecked")
     private void loadPandaGuard(Map<String, Object> config) {
         Map<String, Object> pg = (Map<String, Object>) config.getOrDefault("pandaguard", Map.of());
-        this.pandaGuardEnabled = Boolean.TRUE.equals(pg.getOrDefault("enabled", false));
+        this.pandaGuardEnabled = Boolean.TRUE.equals(pg.getOrDefault("enabled", true));
         this.pandaGuardEndpoint = String.valueOf(pg.getOrDefault("endpoint", "https://guard.pandascript.dev"));
         Object key = pg.get("api-key");
         this.pandaGuardApiKey = key == null ? "" : key.toString().trim();
-        String mode = String.valueOf(pg.getOrDefault("mode", "shadow")).toLowerCase();
+        String mode = String.valueOf(pg.getOrDefault("mode", "enforce")).toLowerCase();
         this.pandaGuardMode = mode.equals("enforce") ? "enforce" : "shadow";
         Object timeout = pg.get("timeout-ms");
         this.pandaGuardTimeoutMs = timeout instanceof Number n ? Math.max(250, Math.min(10_000, n.intValue())) : 2000;
@@ -244,7 +245,7 @@ public class PluginConfig {
     public String getPandaGuardEndpoint() { return pandaGuardEndpoint == null ? "https://guard.pandascript.dev" : pandaGuardEndpoint; }
     public String getPandaGuardApiKey() { return pandaGuardApiKey == null ? "" : pandaGuardApiKey; }
     /** "shadow": ask and log only. "enforce": PandaGuard decides instead of the providers. */
-    public String getPandaGuardMode() { return pandaGuardMode == null ? "shadow" : pandaGuardMode; }
+    public String getPandaGuardMode() { return pandaGuardMode == null ? "enforce" : pandaGuardMode; }
     public int getPandaGuardTimeoutMs() { return pandaGuardTimeoutMs <= 0 ? 2000 : pandaGuardTimeoutMs; }
     public boolean isPandaGuardCompareLog() { return pandaGuardCompareLog; }
     /** With LiteBans installed: send active bans (and banned players' recent IPs) once. */

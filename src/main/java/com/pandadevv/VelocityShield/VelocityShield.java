@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Plugin(
         id = "velocityshield",
         name = "VelocityShield",
-        version = "1.3.1",
+        version = "1.4.0",
         description = "A VPN detection plugin for Velocity",
         authors = {"PandaDevv"},
         dependencies = {@Dependency(id = "litebans", optional = true)}
@@ -59,7 +59,7 @@ public class VelocityShield {
     private VPNChecker vpnChecker;
     private ShieldReporter reporter;
     private PandaGuardClient pandaGuard;
-    private Object liteBansBridge;
+    private volatile Object liteBansBridge;
     private MiniMessage miniMessage;
     private UpdateChecker updateChecker;
     private final AtomicInteger vpnMitigations = new AtomicInteger(0);
@@ -91,21 +91,8 @@ public class VelocityShield {
         this.config = new PluginConfig(dataDirectory);
         this.vpnChecker = new VPNChecker(config, dataDirectory);
         this.reporter = new ShieldReporter(config);
-        this.pandaGuard = new PandaGuardClient(config, logger, dataDirectory);
-        if (pandaGuard.isEnabled()) {
-            logger.info("PandaGuard is on in {} mode ({})", config.getPandaGuardMode(), config.getPandaGuardEndpoint());
-            if (server.getPluginManager().isLoaded("litebans")) {
-                // LiteBans types live only in LiteBansBridge; anything going wrong here
-                // (missing classes, API changes) must not take VelocityShield down.
-                try {
-                    var bridge = new com.pandadevv.VelocityShield.pandaguard.LiteBansBridge(pandaGuard, logger);
-                    if (config.isPandaGuardImportBans()) bridge.importActiveBansOnce(dataDirectory);
-                    liteBansBridge = bridge;
-                } catch (Throwable t) {
-                    logger.warn("PandaGuard: LiteBans ban sync is off: {}", t.toString());
-                }
-            }
-        }
+        this.pandaGuard = new PandaGuardClient(config, logger, dataDirectory, this::onPandaGuardReady);
+        pandaGuard.ensureKey();
         this.updateChecker = new UpdateChecker(this);
         this.updateChecker.checkForUpdates();
         
@@ -158,6 +145,32 @@ public class VelocityShield {
         commandManager.register(whitelistMeta, whitelistCommand);
         
         logger.info("VelocityShield has been enabled!");
+    }
+
+    /** Runs once, as soon as a PandaGuard key is known (at startup, or after the network is created). */
+    private void onPandaGuardReady() {
+        logger.info("PandaGuard is on in {} mode ({}, key from {})", config.getPandaGuardMode(),
+            config.getPandaGuardEndpoint(), pandaGuard.keySource());
+        pandaGuard.ping().thenAccept(ping -> {
+            if (ping.claimUrl() != null) {
+                logger.info("This server is protected by PandaGuard on the free plan. Claim your network to see joins, "
+                    + "ban players and change what's blocked: {}", ping.claimUrl());
+            }
+        }).exceptionally(e -> {
+            logger.warn("PandaGuard: could not check the claim status: {}", e.getMessage());
+            return null;
+        });
+        if (server.getPluginManager().isLoaded("litebans")) {
+            // LiteBans types live only in LiteBansBridge; anything going wrong here
+            // (missing classes, API changes) must not take VelocityShield down.
+            try {
+                var bridge = new com.pandadevv.VelocityShield.pandaguard.LiteBansBridge(pandaGuard, logger);
+                if (config.isPandaGuardImportBans()) bridge.importActiveBansOnce(dataDirectory);
+                liteBansBridge = bridge;
+            } catch (Throwable t) {
+                logger.warn("PandaGuard: LiteBans ban sync is off: {}", t.toString());
+            }
+        }
     }
 
     @Subscribe
@@ -315,6 +328,10 @@ public class VelocityShield {
 
     public PluginConfig getConfig() {
         return config;
+    }
+
+    public PandaGuardClient getPandaGuard() {
+        return pandaGuard;
     }
 
     public ShieldReporter getReporter() {

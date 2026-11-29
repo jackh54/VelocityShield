@@ -111,15 +111,24 @@ enable-debug: false
 
 # PandaGuard (https://guard.pandascript.dev)
 # ----------
-# shadow:  ask PandaGuard about every login and write both verdicts to
-#          pandaguard-compare.csv. Only VelocityShield's providers ever kick.
+# On by default. With no api-key, the first start creates a free PandaGuard
+# network for this server and saves its key in pandaguard.key. The console
+# prints a link to claim the network (or run /vshield claim). Claiming lets you
+# see joins, ban players and change what is blocked. Until the network exists
+# every player is let in.
+# Already have a key? Paste the server key (pgs_...) from the PandaGuard
+# dashboard into api-key. A key here always wins over pandaguard.key.
+# To go back to the providers above, set enabled to false.
+#
 # enforce: PandaGuard decides (its dashboard policy and messages); the providers
 #          above are skipped. A timeout or outage always lets the player in.
+# shadow:  ask PandaGuard about every login and write both verdicts to
+#          pandaguard-compare.csv. Only VelocityShield's providers ever kick.
 pandaguard:
-  enabled: false
+  enabled: true
   endpoint: "https://guard.pandascript.dev"
-  api-key: ""                 # a server key (pgs_...) from the PandaGuard dashboard
-  mode: "shadow"
+  api-key: ""                 # leave empty to use the automatically created network
+  mode: "enforce"
   timeout-ms: 2000
   compare-log: true
   # With LiteBans installed, bans and unbans are sent to PandaGuard (ban evasion
@@ -128,4 +137,4 @@ pandaguard:
   import-bans: true
 
 # Do not modify this
-config-version: 1.3
+config-version: 1.4

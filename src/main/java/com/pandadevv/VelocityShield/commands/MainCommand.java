@@ -3,6 +3,7 @@ package com.pandadevv.VelocityShield.commands;
 import com.pandadevv.VelocityShield.VelocityShield;
 import com.velocitypowered.api.command.SimpleCommand;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 
 import java.util.ArrayList;
@@ -37,6 +38,7 @@ public class MainCommand implements SimpleCommand {
             case "reload":
                 plugin.getConfig().reload();
                 plugin.getVpnChecker().reload();
+                plugin.getPandaGuard().ensureKey();
                 invocation.source().sendMessage(Component.text("Configuration reloaded!")
                     .color(NamedTextColor.GREEN));
                 break;
@@ -64,6 +66,9 @@ public class MainCommand implements SimpleCommand {
             case "whitelist":
                 handleWhitelist(invocation, args);
                 break;
+            case "claim":
+                claim(invocation);
+                break;
             case "help":
             default:
                 showHelp(invocation);
@@ -89,6 +94,9 @@ public class MainCommand implements SimpleCommand {
             .append(Component.newline())
             .append(Component.text("/vshield whitelist <add|remove|list> [ip]", NamedTextColor.YELLOW))
             .append(Component.text(" - Manage IP whitelist", NamedTextColor.GRAY))
+            .append(Component.newline())
+            .append(Component.text("/vshield claim", NamedTextColor.YELLOW))
+            .append(Component.text(" - Show the link to claim your PandaGuard network", NamedTextColor.GRAY))
             .build());
     }
 
@@ -102,7 +110,7 @@ public class MainCommand implements SimpleCommand {
             .append(Component.text("=== VelocityShield Statistics ===", NamedTextColor.GOLD))
             .append(Component.newline())
             .append(Component.text("Version: ", NamedTextColor.GRAY))
-            .append(Component.text("1.3.1", NamedTextColor.GREEN))
+            .append(Component.text("1.4.0", NamedTextColor.GREEN))
             .append(Component.newline())
             .append(Component.text("Uptime: ", NamedTextColor.GRAY))
             .append(Component.text(String.format("%dh %dm %ds", hours, minutes, seconds), NamedTextColor.GREEN))
@@ -113,7 +121,41 @@ public class MainCommand implements SimpleCommand {
             .append(Component.text("Cache Enabled: ", NamedTextColor.GRAY))
             .append(Component.text(plugin.getConfig().isEnableCache() ? "Yes" : "No", 
                 plugin.getConfig().isEnableCache() ? NamedTextColor.GREEN : NamedTextColor.RED))
+            .append(Component.newline())
+            .append(Component.text("PandaGuard: ", NamedTextColor.GRAY))
+            .append(Component.text(pandaGuardStatus(), NamedTextColor.GREEN))
             .build());
+    }
+
+    private String pandaGuardStatus() {
+        if (!plugin.getConfig().isPandaGuardEnabled()) return "off";
+        var pandaGuard = plugin.getPandaGuard();
+        return plugin.getConfig().getPandaGuardMode() + " mode, key: " + pandaGuard.keySource()
+            + ", network: " + pandaGuard.claimState();
+    }
+
+    private void claim(Invocation invocation) {
+        if (!plugin.getConfig().isPandaGuardEnabled()) {
+            invocation.source().sendMessage(Component.text("PandaGuard is off (pandaguard.enabled in config.yml).",
+                NamedTextColor.RED));
+            return;
+        }
+        plugin.getPandaGuard().ping().thenAccept(ping -> {
+            if (ping.claimUrl() == null) {
+                invocation.source().sendMessage(Component.text("This network is already claimed.", NamedTextColor.GREEN));
+                return;
+            }
+            invocation.source().sendMessage(Component.text()
+                .append(Component.text("Claim your PandaGuard network to see joins, ban players and change what's blocked: ",
+                    NamedTextColor.GRAY))
+                .append(Component.text(ping.claimUrl(), NamedTextColor.AQUA)
+                    .clickEvent(ClickEvent.openUrl(ping.claimUrl())))
+                .build());
+        }).exceptionally(throwable -> {
+            invocation.source().sendMessage(Component.text("Error: " + throwable.getMessage())
+                .color(NamedTextColor.RED));
+            return null;
+        });
     }
 
     private void lookupIP(Invocation invocation, String ip) {
@@ -229,7 +271,7 @@ public class MainCommand implements SimpleCommand {
         List<String> suggestions = new ArrayList<>();
 
         if (args.length == 0 || args.length == 1) {
-            List<String> subCommands = List.of("reload", "stats", "lookup", "cache", "whitelist", "help");
+            List<String> subCommands = List.of("reload", "stats", "lookup", "cache", "whitelist", "claim", "help");
             String input = args.length == 0 ? "" : args[0].toLowerCase();
             for (String cmd : subCommands) {
                 if (cmd.startsWith(input)) {

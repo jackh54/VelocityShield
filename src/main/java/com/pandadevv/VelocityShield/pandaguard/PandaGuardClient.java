@@ -15,7 +15,9 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.FileSystems;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -27,6 +29,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Talks to PandaGuard (guard.pandascript.dev): asks about each login and reports joins and quits.
@@ -34,6 +37,9 @@ import java.util.concurrent.TimeUnit;
  * <p>In {@code shadow} mode PandaGuard is only asked and logged next to VelocityShield's own verdict
  * (compare log), so the two can be compared before switching over. In {@code enforce} mode PandaGuard
  * decides instead of the providers. Either way a timeout or error never blocks a login.
+ *
+ * <p>With no key in the config, a free network is created on first start and its server key is kept in
+ * {@code pandaguard.key}. Until a key exists every login is allowed.
  */
 public class PandaGuardClient {
 
@@ -45,22 +51,38 @@ public class PandaGuardClient {
         }
     }
 
+    /** What /v1/ping said. {@code claimUrl} is null once the network has been claimed. */
+    public record Ping(String network, String claimUrl) {}
+
+    private static final String VERSION = "1.4.0";
+    private static final long RETRY_START_SECONDS = 60;
+    private static final long RETRY_MAX_SECONDS = 30 * 60;
+
     private static final String COMPARE_HEADER =
         "time,username,uuid,ip,vshield,vshield_votes,vshield_reason,pandaguard,pandaguard_reason,pg_would_deny,pg_type,pg_asn,pg_org,pg_country,pg_risk\n";
 
     private final PluginConfig config;
     private final Logger logger;
     private final Path compareLog;
+    private final Path keyFile;
+    private final Runnable onKeyReady;
     private final HttpClient http;
     private final ScheduledExecutorService background;
     private final ConcurrentLinkedQueue<JsonObject> events = new ConcurrentLinkedQueue<>();
     private final Map<UUID, Long> joinedAt = new ConcurrentHashMap<>();
+    private final AtomicBoolean provisioning = new AtomicBoolean();
+    private final AtomicBoolean keyReadyFired = new AtomicBoolean();
+    private volatile String savedKey = "";
+    private volatile Ping lastPing;
     private volatile long lastErrorLog;
 
-    public PandaGuardClient(PluginConfig config, Logger logger, Path dataDirectory) {
+    /** {@code onKeyReady} runs once, when a key (config or auto-created) is first known. */
+    public PandaGuardClient(PluginConfig config, Logger logger, Path dataDirectory, Runnable onKeyReady) {
         this.config = config;
         this.logger = logger;
         this.compareLog = dataDirectory.resolve("pandaguard-compare.csv");
+        this.keyFile = dataDirectory.resolve("pandaguard.key");
+        this.onKeyReady = onKeyReady;
         this.background = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "VelocityShield-PandaGuard");
             t.setDaemon(true);
@@ -70,12 +92,144 @@ public class PandaGuardClient {
         background.scheduleWithFixedDelay(this::flushEvents, 5, 5, TimeUnit.SECONDS);
     }
 
-    public boolean isEnabled() {
-        return config.isPandaGuardEnabled() && !config.getPandaGuardApiKey().isBlank();
+    /** The key from config.yml if set, otherwise the one saved from auto-provisioning. */
+    private String activeKey() {
+        String configured = config.getPandaGuardApiKey();
+        return configured.isBlank() ? savedKey : configured;
     }
 
+    /** "config", "auto" or "none" (not created yet). */
+    public String keySource() {
+        if (!config.getPandaGuardApiKey().isBlank()) return "config";
+        return savedKey.isBlank() ? "none" : "auto";
+    }
+
+    /** From the last ping: "claimed", "not claimed" or "unknown". */
+    public String claimState() {
+        Ping ping = lastPing;
+        if (ping == null) return "unknown";
+        return ping.claimUrl() == null ? "claimed" : "not claimed";
+    }
+
+    public boolean isEnabled() {
+        return config.isPandaGuardEnabled() && !activeKey().isBlank();
+    }
+
+    /** True with no key yet too: check() then has no answer and every login is let in. */
     public boolean isEnforcing() {
-        return isEnabled() && "enforce".equals(config.getPandaGuardMode());
+        return config.isPandaGuardEnabled() && "enforce".equals(config.getPandaGuardMode());
+    }
+
+    // ── Key and provisioning ──
+
+    /** Finds the key, or starts creating a network in the background. Safe to call again (e.g. on reload). */
+    public void ensureKey() {
+        if (!config.isPandaGuardEnabled()) return;
+        if (activeKey().isBlank()) loadSavedKey();
+        if (!activeKey().isBlank()) {
+            if (keyReadyFired.compareAndSet(false, true)) onKeyReady.run();
+            return;
+        }
+        if (provisioning.compareAndSet(false, true)) {
+            logger.info("PandaGuard: no key yet, creating your free network. Logins are allowed until it is ready.");
+            background.execute(() -> provision(0));
+        }
+    }
+
+    private void loadSavedKey() {
+        if (!Files.exists(keyFile)) return;
+        try {
+            savedKey = Files.readString(keyFile).trim();
+        } catch (IOException e) {
+            logger.error("PandaGuard: could not read " + keyFile.getFileName() + ": " + e.getMessage());
+        }
+    }
+
+    private void provision(int attempt) {
+        if (!config.isPandaGuardEnabled() || !activeKey().isBlank()) {
+            provisioning.set(false);
+            ensureKey();
+            return;
+        }
+        Long retryAfter = null;
+        try {
+            JsonObject body = new JsonObject();
+            body.addProperty("plugin", "VelocityShield");
+            body.addProperty("version", VERSION);
+            body.addProperty("platform", "velocity");
+            HttpResponse<String> res = http.send(HttpRequest.newBuilder(uri("/v1/provision"))
+                .header("Content-Type", "application/json")
+                .header("User-Agent", "VelocityShield/" + VERSION)
+                .timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
+                .build(), HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() == 201) {
+                String key = str(JsonParser.parseString(res.body()).getAsJsonObject(), "serverKey");
+                if (key == null || key.isBlank()) throw new IllegalStateException("response had no serverKey");
+                savedKey = key.trim();
+                saveKey(savedKey);
+                provisioning.set(false);
+                logger.info("PandaGuard: your free network is ready.");
+                ensureKey();
+                return;
+            }
+            logger.warn("PandaGuard: creating the network returned HTTP " + res.statusCode());
+            if (res.statusCode() == 429) {
+                retryAfter = res.headers().firstValue("Retry-After").map(PandaGuardClient::parseSeconds).orElse(null);
+            }
+        } catch (Exception e) {
+            logger.warn("PandaGuard: creating the network failed: " + e.getMessage());
+        }
+        long delay = retryDelaySeconds(attempt, retryAfter);
+        logger.warn("PandaGuard: trying again in " + delay + " s. Logins are allowed meanwhile.");
+        background.schedule(() -> provision(attempt + 1), delay, TimeUnit.SECONDS);
+    }
+
+    /** 1 min doubling to 30 min; a longer Retry-After from the server wins. */
+    static long retryDelaySeconds(int attempt, Long retryAfterSeconds) {
+        long backoff = Math.min(RETRY_MAX_SECONDS, RETRY_START_SECONDS << Math.min(attempt, 10));
+        return retryAfterSeconds == null ? backoff : Math.max(backoff, retryAfterSeconds);
+    }
+
+    /** Retry-After in seconds; null for an HTTP date or anything else unusable. */
+    static Long parseSeconds(String retryAfter) {
+        try {
+            long seconds = Long.parseLong(retryAfter.trim());
+            return seconds < 0 ? null : seconds;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** The key is a credential: owner-only where the filesystem supports it. */
+    private void saveKey(String key) {
+        try {
+            Files.writeString(keyFile, key + "\n");
+            if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+                Files.setPosixFilePermissions(keyFile, PosixFilePermissions.fromString("rw-------"));
+            }
+        } catch (IOException e) {
+            logger.error("PandaGuard: could not save the key to " + keyFile.getFileName()
+                + ". It works until restart, then a new network would be created: " + e.getMessage());
+        }
+    }
+
+    /** Asks PandaGuard which network this is and whether it is still unclaimed. Fails if there is no key. */
+    public CompletableFuture<Ping> ping() {
+        if (!isEnabled()) {
+            return CompletableFuture.failedFuture(new IllegalStateException("PandaGuard has no key yet"));
+        }
+        return http.sendAsync(request("/v1/ping").timeout(Duration.ofSeconds(5)).GET().build(),
+                HttpResponse.BodyHandlers.ofString())
+            .thenApply(res -> {
+                if (res.statusCode() != 200) {
+                    throw new IllegalStateException("PandaGuard ping returned HTTP " + res.statusCode());
+                }
+                JsonObject o = JsonParser.parseString(res.body()).getAsJsonObject();
+                Ping ping = new Ping(str(o, "network"), str(o, "claimUrl"));
+                lastPing = ping;
+                return ping;
+            });
     }
 
     /** Never completes exceptionally: errors and timeouts complete with null (fail open). */
@@ -120,12 +274,15 @@ public class PandaGuardClient {
         return e == null || e.isJsonNull() ? null : e.getAsString();
     }
 
+    private URI uri(String path) {
+        return URI.create(config.getPandaGuardEndpoint().replaceAll("/+$", "") + path);
+    }
+
     private HttpRequest.Builder request(String path) {
-        String base = config.getPandaGuardEndpoint().replaceAll("/+$", "");
-        return HttpRequest.newBuilder(URI.create(base + path))
-            .header("Authorization", "Bearer " + config.getPandaGuardApiKey())
+        return HttpRequest.newBuilder(uri(path))
+            .header("Authorization", "Bearer " + activeKey())
             .header("Content-Type", "application/json")
-            .header("User-Agent", "VelocityShield/1.3.1");
+            .header("User-Agent", "VelocityShield/" + VERSION);
     }
 
     // ── Joins and quits ──

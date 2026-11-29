@@ -101,7 +101,7 @@ public class ShieldReporter {
             conn.setReadTimeout(config.getApiReadTimeout());
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("User-Agent", "VelocityShield/1.3.1");
+            conn.setRequestProperty("User-Agent", "VelocityShield/1.4.0");
             if (config.getReportingApiKey() != null && !config.getReportingApiKey().isBlank()) {
                 conn.setRequestProperty(config.getReportingApiKeyHeader(), config.getReportingApiKey());
             }
