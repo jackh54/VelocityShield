@@ -32,9 +32,9 @@ A powerful VPN detection plugin for Velocity proxy servers that helps protect yo
 
 ## PandaGuard 🐼
 
-PandaGuard is on by default. On first start VelocityShield creates a free PandaGuard network for your server and saves its key in `plugins/velocityshield/pandaguard.key`. Until it is created, every player is let in. If PandaGuard is down, players are let in too.
+PandaGuard is on by default. On first start VelocityShield creates a free PandaGuard network for your server and saves its key in `plugins/velocityshield/pandaguard.key`. Until it is created, the providers below check players as before. If PandaGuard is down, players are let in.
 
-- **Claim it:** the console prints a claim link on start, or run `/vshield claim`. Claiming lets you see joins, ban players and change what is blocked.
+- **Claim it:** the console prints a claim link on start, or run `/vshield claim`. A link works for 1 hour, so a shared log can't be used to take your network. Claiming lets you see joins, ban players and change what is blocked.
 - **Already have a key?** Paste the server key (`pgs_...`) from the PandaGuard dashboard into `pandaguard.api-key` in `config.yml`. It always wins over `pandaguard.key`.
 - **Turn it off:** set `pandaguard.enabled: false` and the providers below work as before.
 - Servers upgrading from an older version get PandaGuard on automatically. Set `pandaguard.enabled: false` to opt out.

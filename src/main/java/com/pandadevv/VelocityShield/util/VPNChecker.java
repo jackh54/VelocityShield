@@ -64,7 +64,7 @@ public class VPNChecker {
                 continue;
             }
             if (!provider.isConfigured()) {
-                VelocityShield.getInstance().getLogger().warn(
+                if (!config.isPandaGuardEnforcing()) VelocityShield.getInstance().getLogger().warn(
                     "Provider '{}' is enabled but has no API key - skipping it. Get one at {}",
                     provider.name(), provider.signupUrl());
                 continue;
@@ -72,6 +72,9 @@ public class VPNChecker {
             providers.add(provider);
         }
 
+        if (config.isPandaGuardEnforcing()) {
+            return;
+        }
         if (providers.isEmpty()) {
             VelocityShield.getInstance().getLogger()
                 .error("No usable VPN providers are configured! Every player will be treated as {}.",

@@ -98,10 +98,16 @@ public class PandaGuardClient {
         return configured.isBlank() ? savedKey : configured;
     }
 
-    /** "config", "auto" or "none" (not created yet). */
+    /** Where the key in use came from, for status output. */
     public String keySource() {
-        if (!config.getPandaGuardApiKey().isBlank()) return "config";
-        return savedKey.isBlank() ? "none" : "auto";
+        if (!config.getPandaGuardApiKey().isBlank()) return "config.yml";
+        return savedKey.isBlank() ? "none yet" : "auto-created network";
+    }
+
+    private String unknownKeyHint() {
+        return config.getPandaGuardApiKey().isBlank()
+            ? " (the saved key was rejected: delete pandaguard.key and restart to create a new network)"
+            : " (check pandaguard.api-key)";
     }
 
     /** From the last ping: "claimed", "not claimed" or "unknown". */
@@ -115,9 +121,9 @@ public class PandaGuardClient {
         return config.isPandaGuardEnabled() && !activeKey().isBlank();
     }
 
-    /** True with no key yet too: check() then has no answer and every login is let in. */
+    /** Until a key exists the providers keep deciding, so an upgrade never leaves a server unchecked. */
     public boolean isEnforcing() {
-        return config.isPandaGuardEnabled() && "enforce".equals(config.getPandaGuardMode());
+        return config.isPandaGuardEnforcing() && !activeKey().isBlank();
     }
 
     // ── Key and provisioning ──
@@ -247,7 +253,7 @@ public class PandaGuardClient {
         return http.sendAsync(request, HttpResponse.BodyHandlers.ofString())
             .thenApply(res -> {
                 if (res.statusCode() != 200) {
-                    warn("PandaGuard check returned HTTP " + res.statusCode() + (res.statusCode() == 401 ? " (check pandaguard.api-key)" : ""));
+                    warn("PandaGuard check returned HTTP " + res.statusCode() + (res.statusCode() == 401 ? unknownKeyHint() : ""));
                     return null;
                 }
                 return parse(JsonParser.parseString(res.body()).getAsJsonObject());

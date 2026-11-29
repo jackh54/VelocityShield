@@ -114,8 +114,8 @@ enable-debug: false
 # On by default. With no api-key, the first start creates a free PandaGuard
 # network for this server and saves its key in pandaguard.key. The console
 # prints a link to claim the network (or run /vshield claim). Claiming lets you
-# see joins, ban players and change what is blocked. Until the network exists
-# every player is let in.
+# see joins, ban players and change what is blocked. A claim link works for
+# 1 hour. Until the network exists, the providers above check players as before.
 # Already have a key? Paste the server key (pgs_...) from the PandaGuard
 # dashboard into api-key. A key here always wins over pandaguard.key.
 # To go back to the providers above, set enabled to false.

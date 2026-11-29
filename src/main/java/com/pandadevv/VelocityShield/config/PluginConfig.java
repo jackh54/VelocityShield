@@ -139,7 +139,7 @@ public class PluginConfig {
         loadReporting(config);
         loadPandaGuard(config);
 
-        if (this.proxycheckApiKey.equals("YOUR_PROXYCHECK_API_KEY")
+        if (!isPandaGuardEnforcing() && this.proxycheckApiKey.equals("YOUR_PROXYCHECK_API_KEY")
                 && this.enabledProviderNames.contains("proxycheck")) {
             VelocityShield.getInstance().getLogger().warn("===============================================");
             VelocityShield.getInstance().getLogger().warn("No proxycheck.io API key is set in config.yml.");
@@ -242,6 +242,8 @@ public class PluginConfig {
     }
 
     public boolean isPandaGuardEnabled() { return pandaGuardEnabled; }
+    /** PandaGuard decides every login, so the providers below are never asked. */
+    public boolean isPandaGuardEnforcing() { return pandaGuardEnabled && "enforce".equals(getPandaGuardMode()); }
     public String getPandaGuardEndpoint() { return pandaGuardEndpoint == null ? "https://guard.pandascript.dev" : pandaGuardEndpoint; }
     public String getPandaGuardApiKey() { return pandaGuardApiKey == null ? "" : pandaGuardApiKey; }
     /** "shadow": ask and log only. "enforce": PandaGuard decides instead of the providers. */

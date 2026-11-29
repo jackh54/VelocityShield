@@ -149,12 +149,12 @@ public class VelocityShield {
 
     /** Runs once, as soon as a PandaGuard key is known (at startup, or after the network is created). */
     private void onPandaGuardReady() {
-        logger.info("PandaGuard is on in {} mode ({}, key from {})", config.getPandaGuardMode(),
+        logger.info("PandaGuard is on in {} mode ({}, key: {})", config.getPandaGuardMode(),
             config.getPandaGuardEndpoint(), pandaGuard.keySource());
         pandaGuard.ping().thenAccept(ping -> {
             if (ping.claimUrl() != null) {
                 logger.info("This server is protected by PandaGuard on the free plan. Claim your network to see joins, "
-                    + "ban players and change what's blocked: {}", ping.claimUrl());
+                    + "ban players and change what's blocked: {} (the link works for 1 hour; run /vshield claim for a new one)", ping.claimUrl());
             }
         }).exceptionally(e -> {
             logger.warn("PandaGuard: could not check the claim status: {}", e.getMessage());

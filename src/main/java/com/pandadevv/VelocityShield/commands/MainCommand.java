@@ -150,6 +150,7 @@ public class MainCommand implements SimpleCommand {
                     NamedTextColor.GRAY))
                 .append(Component.text(ping.claimUrl(), NamedTextColor.AQUA)
                     .clickEvent(ClickEvent.openUrl(ping.claimUrl())))
+                .append(Component.text(" (works for 1 hour)", NamedTextColor.GRAY))
                 .build());
         }).exceptionally(throwable -> {
             invocation.source().sendMessage(Component.text("Error: " + throwable.getMessage())
