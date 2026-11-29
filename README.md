@@ -28,7 +28,16 @@ A powerful VPN detection plugin for Velocity proxy servers that helps protect yo
 2. Place the JAR file in your Velocity server's `plugins` directory
 3. Start or restart your Velocity server
 4. Configure the plugin in `plugins/velocityshield/config.yml`
-5. (Optional) Get a free API key from [proxycheck.io](https://proxycheck.io/) for better accuracy
+5. (Optional) Get a free API key from [proxycheck.io](https://proxycheck.io/) for better accuracy (only used if PandaGuard is turned off)
+
+## PandaGuard 🐼
+
+PandaGuard is on by default. On first start VelocityShield creates a free PandaGuard network for your server and saves its key in `plugins/velocityshield/pandaguard.key`. Until it is created, every player is let in. If PandaGuard is down, players are let in too.
+
+- **Claim it:** the console prints a claim link on start, or run `/vshield claim`. Claiming lets you see joins, ban players and change what is blocked.
+- **Already have a key?** Paste the server key (`pgs_...`) from the PandaGuard dashboard into `pandaguard.api-key` in `config.yml`. It always wins over `pandaguard.key`.
+- **Turn it off:** set `pandaguard.enabled: false` and the providers below work as before.
+- Servers upgrading from an older version get PandaGuard on automatically. Set `pandaguard.enabled: false` to opt out.
 
 ## Configuration ⚙️
 
@@ -93,6 +102,7 @@ enable-debug: false
 - `/vshield lookup <ip>` - Check if an IP is a VPN/proxy
 - `/vshield cache clear` - Clear the IP cache
 - `/vshield whitelist <add|remove|list> [ip]` - Manage IP whitelist
+- `/vshield claim` - Show the link to claim your PandaGuard network
 - `/vshield help` - Show command help
 
 ### Legacy Commands (for backwards compatibility)
