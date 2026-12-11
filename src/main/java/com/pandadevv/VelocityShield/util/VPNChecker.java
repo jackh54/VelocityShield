@@ -56,6 +56,7 @@ public class VPNChecker {
                 case "vpnapi", "vpnapi.io" -> new VpnApiProvider(config.getVpnapiApiKey());
                 case "iphub" -> new IpHubProvider(config.getIphubApiKey());
                 case "vpndetection" -> new VpnDetectionProvider(config.getVpndetectionApiKey());
+                case "ip2location", "ip2location.io" -> new Ip2LocationProvider(config.getIp2locationApiKey());
                 default -> null;
             };
 

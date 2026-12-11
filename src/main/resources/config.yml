@@ -38,6 +38,11 @@ providers:
     enabled: false
     weight: 1.0
     api-key: ""                          # https://vpndetection.io/ (no key needed to try it; a key answers more)
+  ip2location:
+    enabled: false
+    weight: 1.0
+    api-key: ""                          # https://www.ip2location.io/ (1000/day without a key, 50,000/month
+                                         # with a free key; VPN, Tor and data center flags on paid plans)
 
 # Consensus
 # ---------
