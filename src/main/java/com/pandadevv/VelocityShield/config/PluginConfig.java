@@ -25,6 +25,7 @@ public class PluginConfig {
     private String iphubApiKey;
     private String ipapiIsApiKey;
     private String vpndetectionApiKey;
+    private String ip2locationApiKey;
     private String kickMessageTitle;
     private String kickMessageBody;
     private boolean useProxycheckAsPrimary;
@@ -120,6 +121,7 @@ public class PluginConfig {
         this.iphubApiKey = (String) config.getOrDefault("iphub-api-key", "");
         this.ipapiIsApiKey = (String) config.getOrDefault("ipapi-is-api-key", "");
         this.vpndetectionApiKey = "";
+        this.ip2locationApiKey = "";
 
         Map<String, Object> kickMessage = (Map<String, Object>) config.getOrDefault("kick-message", Map.of());
         this.kickMessageTitle = (String) kickMessage.getOrDefault("title", "<red><bold>VPN Detected!</bold></red>");
@@ -189,6 +191,7 @@ public class PluginConfig {
                         case "iphub" -> this.iphubApiKey = keyString;
                         case "ipapi.is", "ipapiis" -> this.ipapiIsApiKey = keyString;
                         case "vpndetection" -> this.vpndetectionApiKey = keyString;
+                        case "ip2location", "ip2location.io" -> this.ip2locationApiKey = keyString;
                         default -> { }
                     }
                 }
@@ -331,6 +334,10 @@ public class PluginConfig {
 
     public String getVpndetectionApiKey() {
         return vpndetectionApiKey;
+    }
+
+    public String getIp2locationApiKey() {
+        return ip2locationApiKey;
     }
 
     public List<String> getEnabledProviderNames() {
